@@ -1,0 +1,28 @@
+[project]
+name = "recfit"
+version = "0.1.0"
+description = "Align a high-fidelity recording to a video's timeline with drift suppression."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.1.0",
+    "scipy>=1.15.0",
+    "soundfile>=0.13.0",
+    "tqdm>=4.67.0",
+]
+
+[project.optional-dependencies]
+gpu = [
+    "torch>=2.8.0",
+]
+
+[project.scripts]
+recfit = "recfit.cli:main"
+recfit-gui = "recfit.gui:main"
+
+[build-system]
+requires = ["hatchling>=1.27.0"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+package = true
