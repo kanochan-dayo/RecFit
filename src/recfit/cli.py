@@ -621,7 +621,7 @@ def select_output_codec(sample_fmt: str | None) -> str:
 
 def estimate_output_path(
     requested_output: Path | None,
-    recording: Path,
+    video: Path,
     recording_info: AudioStreamInfo,
     video_duration: float,
 ) -> Path:
@@ -632,7 +632,7 @@ def estimate_output_path(
     bytes_per_sample = BYTES_BY_CODEC.get(codec, 4)
     estimated_size = video_duration * max(recording_info.sample_rate, 48_000) * max(recording_info.channels, 1) * bytes_per_sample
     suffix = ".w64" if estimated_size > 3.8 * 1024 * 1024 * 1024 else ".wav"
-    return recording.with_name(f"{recording.stem}_aligned{suffix}")
+    return video.with_name(f"{video.stem}_aligned{suffix}")
 
 
 def build_atempo_filters(factor: float) -> list[str]:
@@ -751,7 +751,7 @@ def align_recording(arguments: argparse.Namespace) -> Path:
             raise RecFitError("Could not determine the duration of the recording")
         overall_progress.update(1)
 
-        output_path = estimate_output_path(arguments.output, arguments.recording, recording_info, video_info.duration)
+        output_path = estimate_output_path(arguments.output, arguments.video, recording_info, video_info.duration)
 
         temp_directory = tempfile.TemporaryDirectory(prefix="recfit_")
         temp_dir = Path(temp_directory.name)

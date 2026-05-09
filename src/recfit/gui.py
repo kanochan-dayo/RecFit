@@ -22,6 +22,34 @@ def strip_terminal_control(text: str) -> str:
     return sanitized
 
 
+def default_output_filename(video_path: str | Path | None) -> str:
+    if video_path is None:
+        return "aligned_recording.wav"
+
+    video_value = str(video_path).strip()
+    if not video_value:
+        return "aligned_recording.wav"
+
+    path = Path(video_value)
+    if path.stem:
+        return f"{path.stem}_aligned.wav"
+    return "aligned_recording.wav"
+
+
+def default_output_path(video_path: str | Path | None) -> str:
+    if video_path is None:
+        return ""
+
+    video_value = str(video_path).strip()
+    if not video_value:
+        return ""
+
+    path = Path(video_value)
+    if not path.stem:
+        return ""
+    return str(path.with_name(default_output_filename(path)))
+
+
 def terminate_process_tree(process: subprocess.Popen[str]) -> None:
     if process.poll() is not None:
         return
@@ -53,6 +81,8 @@ class RecFitGuiApp:
         self.process_thread: threading.Thread | None = None
         self.output_queue: Queue[tuple[str, Any]] = Queue()
         self.was_cancelled = False
+        self.output_is_auto = True
+        self.updating_output_programmatically = False
 
         self.video_var = tk.StringVar()
         self.recording_var = tk.StringVar()
@@ -78,8 +108,10 @@ class RecFitGuiApp:
         self.cancel_button: ttk.Button | None = None
         self.progress_bar: ttk.Progressbar | None = None
         self.log_widget: scrolledtext.ScrolledText | None = None
+        self.restore_output_button: ttk.Button | None = None
 
         self._build_ui()
+        self.output_var.trace_add("write", self._on_output_var_changed)
         self._poll_output_queue()
 
     def _build_ui(self) -> None:
@@ -113,7 +145,9 @@ class RecFitGuiApp:
             label="输出文件",
             variable=self.output_var,
             browse_command=self._choose_output,
-            hint="留空则自动生成 *_aligned.wav 或 *.w64",
+            extra_button_text="恢复自动",
+            extra_button_command=self._restore_auto_output_path,
+            hint="留空则自动生成 <视频名>_aligned.wav 或 .w64",
         )
 
         params_frame = ttk.LabelFrame(container, text="参数")
@@ -188,13 +222,45 @@ class RecFitGuiApp:
         label: str,
         variable: tk.StringVar,
         browse_command: Any,
+        extra_button_text: str | None = None,
+        extra_button_command: Any | None = None,
         hint: str | None = None,
     ) -> None:
         ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w", padx=(8, 6), pady=6)
         ttk.Entry(parent, textvariable=variable).grid(row=row, column=1, sticky="ew", padx=(0, 8), pady=6)
         ttk.Button(parent, text="浏览...", command=browse_command).grid(row=row, column=2, padx=(0, 8), pady=6)
+        if extra_button_text and extra_button_command is not None:
+            extra_button = ttk.Button(parent, text=extra_button_text, command=extra_button_command)
+            extra_button.grid(row=row, column=3, padx=(0, 8), pady=6)
+            if label == "输出文件":
+                self.restore_output_button = extra_button
         if hint:
-            ttk.Label(parent, text=hint).grid(row=row, column=3, sticky="w", padx=(0, 8), pady=6)
+            hint_column = 4 if extra_button_text and extra_button_command is not None else 3
+            ttk.Label(parent, text=hint).grid(row=row, column=hint_column, sticky="w", padx=(0, 8), pady=6)
+
+    def _set_output_value(self, value: str, auto_mode: bool) -> None:
+        self.updating_output_programmatically = True
+        try:
+            self.output_is_auto = auto_mode
+            self.output_var.set(value)
+        finally:
+            self.updating_output_programmatically = False
+
+    def _apply_auto_output_path(self) -> None:
+        self._set_output_value(default_output_path(self.video_var.get()), auto_mode=True)
+
+    def _restore_auto_output_path(self) -> None:
+        self._apply_auto_output_path()
+
+    def _on_output_var_changed(self, *_args: str) -> None:
+        if self.updating_output_programmatically:
+            return
+        self.output_is_auto = not self.output_var.get().strip()
+
+    def _set_video_path(self, selected: str) -> None:
+        self.video_var.set(selected)
+        if self.output_is_auto:
+            self._apply_auto_output_path()
 
     def _choose_video(self) -> None:
         selected = filedialog.askopenfilename(
@@ -202,7 +268,7 @@ class RecFitGuiApp:
             filetypes=[("Video files", "*.mp4 *.mov *.mkv *.avi *.mxf"), ("All files", "*.*")],
         )
         if selected:
-            self.video_var.set(selected)
+            self._set_video_path(selected)
 
     def _choose_recording(self) -> None:
         selected = filedialog.askopenfilename(
@@ -211,25 +277,23 @@ class RecFitGuiApp:
         )
         if selected:
             self.recording_var.set(selected)
-            if not self.output_var.get().strip():
-                recording_path = Path(selected)
-                self.output_var.set(str(recording_path.with_name(f"{recording_path.stem}_aligned.wav")))
 
     def _choose_output(self) -> None:
-        initial_file = "aligned_recording.wav"
-        recording_value = self.recording_var.get().strip()
-        if recording_value:
-            recording_path = Path(recording_value)
-            initial_file = f"{recording_path.stem}_aligned.wav"
+        initial_file = default_output_filename(self.video_var.get())
+        initial_dir = None
+        video_value = self.video_var.get().strip()
+        if video_value:
+            initial_dir = str(Path(video_value).parent)
 
         selected = filedialog.asksaveasfilename(
             title="选择输出文件",
             defaultextension=".wav",
             initialfile=initial_file,
+            initialdir=initial_dir,
             filetypes=[("Wave files", "*.wav *.w64"), ("All files", "*.*")],
         )
         if selected:
-            self.output_var.set(selected)
+            self._set_output_value(selected, auto_mode=False)
 
     def _append_log(self, message: str) -> None:
         if self.log_widget is None:
@@ -263,7 +327,7 @@ class RecFitGuiApp:
         ]
 
         output_value = self.output_var.get().strip()
-        if output_value:
+        if output_value and not self.output_is_auto:
             command.extend(["-o", output_value])
 
         command.extend(
@@ -317,6 +381,12 @@ class RecFitGuiApp:
         command = self._build_command()
         self._append_log("=" * 72)
         self._append_log("启动命令:")
+        if self.output_is_auto:
+            suggested_output = default_output_path(self.video_var.get())
+            if suggested_output:
+                self._append_log(
+                    f"输出路径: 自动命名模式，建议文件名为 {suggested_output}，必要时会自动切换为 .w64"
+                )
         self._append_log(" ".join(f'"{part}"' if " " in part else part for part in command))
         self.status_var.set("处理中...")
         self.was_cancelled = False
